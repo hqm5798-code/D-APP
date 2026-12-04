@@ -443,6 +443,22 @@ function toggleSharing() {
   }, {maximumAge:0, timeout:12000});
 }
 
+const gpsIntro = $('gpsIntro');
+let gpsIntroAnswered = readSaved('d-gps-intro-seen') === true;
+function finishGPSIntro() {
+  gpsIntroAnswered = true;
+  save('d-gps-intro-seen', true);
+  gpsIntro.close();
+}
+$('gpsIntroAllow').onclick = () => {
+  finishGPSIntro();
+  if (!sharingEnabled) toggleSharing();
+};
+$('gpsIntroSkip').onclick = finishGPSIntro;
+gpsIntro.addEventListener('cancel', event => {
+  event.preventDefault();
+  finishGPSIntro();
+});
 gpsToggle.onclick = toggleSharing;
 gpsGrant.onclick = () => { if (!sharingEnabled) toggleSharing(); };
 refreshSharing();
@@ -498,6 +514,7 @@ function syncEntryMode() {
   if (!visible()) { leaveForeground(); return; }
   connect().catch(e => status('Không kết nối được Firebase: ' + explain(e)));
   restoreSharing();
+  if (!gpsIntroAnswered && readSaved(sharingKey) === null && !gpsIntro.open) gpsIntro.showModal();
   reconcile();
   heartbeat();
 }
