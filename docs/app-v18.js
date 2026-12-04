@@ -32,6 +32,7 @@ $('copyCode').onclick=async()=>{if(!inviteText)return;try{await navigator.clipbo
 $('shareLink').onclick=async()=>{if(!inviteText)return;if(navigator.share){try{await navigator.share({title:'Lời mời D App',text:inviteText});}catch(e){if(e.name!=='AbortError')$('copyCode').click();}}else $('copyCode').click();};
 $('pasteQR').onclick=async()=>{try{$('invitePayload').value=await navigator.clipboard.readText();}catch{$('invitePayload').focus();status('Chạm giữ ô lời mời rồi chọn Dán.');}};
 $('range').oninput=()=>{if(demo)render(Number($('range').value))};$('exitDemo').onclick=exitDemo;
+$('heart').onclick = () => { if (demo && $('measureScreen').classList.contains('close-range')) exitDemo(); };
 $('soundEnable').onclick=toggleSound;refreshSound();$('notifyEnable').onclick=toggleNotify;refreshNotify();window.addEventListener('focus',refreshNotify);
 document.querySelectorAll('[data-distance]').forEach(b=>b.onclick=()=>{if(!demo)return;unlockAudio();render(Number(b.dataset.distance),0,true);$('range').value=Number(b.dataset.distance);});
 $('testSound').onclick=()=>{unlockAudio();if(audio)audio.resume().then(()=>{if(demo&&soundEnabled)ting(20)}).catch(()=>{});};
