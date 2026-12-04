@@ -1,0 +1,24 @@
+name: Test Firebase V18
+on:
+  push:
+    paths:
+      - 'docs/**'
+      - 'firebase/**'
+      - 'firebase.json'
+      - '.github/workflows/test-firebase.yml'
+  workflow_dispatch:
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: node --check docs/app-v18.js && node --check docs/sw.js
+      - run: npm install --no-save --no-package-lock firebase@10.14.1 @firebase/rules-unit-testing@3.0.4 firebase-tools@14.4.0
+      - run: npx --no-install firebase emulators:exec --only database --project demo-d-app "node --test firebase/rules.test.cjs"

@@ -1,10 +1,13 @@
-# D App V12 – Firebase setup (not deployed)
+# D App V18 và Firebase
 
-1. Create a Firebase project and register a Web app.
-2. Enable Authentication > Sign-in method > Anonymous.
-3. Add the GitHub Pages host under authorized domains if needed.
-4. Create Realtime Database in locked mode. Test `database.rules.json` in the Firebase Emulator Suite before deploying. Do not use public/test rules or enable location sharing until the rules have been verified for two users, an outsider, consent, expiry, and disconnect.
-5. Put the Firebase web app config (including databaseURL) in `docs/firebase-config.js` as `window.D_FIREBASE_CONFIG = {...};`. Never add a service account or private key.
-6. Test two devices with explicit consent, visible app only, cancellation and expiry. GPS is approximate. The session is limited to ten minutes. No background tracking or push backend is included. The database holds the current coordinate only while a session is active; cleanup on disconnect may be delayed by the network and needs testing. No history is intended.
+Dùng dự án `d-app-dffb8` với Anonymous Authentication. Cấu hình Web SDK nằm trong `docs/firebase-config-v14.js`.
 
-The UI copies the invitation payload, not an image. A recipient pastes it within the installed app. No camera or photo permissions are requested.
+## Kiểm thử và triển khai
+
+1. Chạy workflow **Test Firebase V18**. Bộ test dùng dự án giả `demo-d-app` và bao gồm truy cập trái phép, mã hết hạn, ngắt mạng, kết nối lại và thu hồi quyền.
+2. Sau khi kiểm thử thành công, mở Firebase Console → Realtime Database → Rules, dán nội dung `firebase/database.rules.json` rồi Publish. Có thể dùng `firebase deploy --only database --project d-app-dffb8` từ máy đã xác thực Firebase CLI.
+3. Triển khai GitHub Pages từ thư mục `docs`. Kiểm thử trên hai điện thoại đã cấp quyền vị trí. Một máy ẩn D thì GPS tạm dừng và máy kia thấy kết quả gần nhất. Mở lại cả hai máy thì GPS tự tiếp tục. Kiểm tra trạng thái sau khi tắt và bật mạng, sau khi đóng mở PWA và khi bấm trái tim vỡ trên từng máy.
+
+V17 chỉ lưu tên đối tác trên thiết bị, không lưu mã phòng. Hai máy cần ghép lần đầu trên V18. Sau lần ghép đó, D lưu ID cặp và UID Firebase của hai máy. Nếu xóa dữ liệu ứng dụng hoặc trình duyệt, UID ẩn danh có thể thay đổi.
+
+Mã mời có hiệu lực 10 phút. App trao đổi mẫu tọa độ hiện tại giữa hai UID đã ghép và chỉ lưu khoảng cách gần nhất trên từng máy. Khi một thiết bị mất mạng, Firebase có thể mất một khoảng thời gian để phát hiện. Cơ chế heartbeat giới hạn tuổi trạng thái online ở 20 giây. Trái tim vỡ ghi dấu thu hồi và xóa dữ liệu GPS phiên hiện tại. Nếu bấm khi ngoại tuyến, thiết bị dừng chia sẻ ngay và gửi yêu cầu thu hồi khi kết nối lại. Sai số GPS có thể lớn hơn mốc 1 m.
