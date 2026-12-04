@@ -59,8 +59,10 @@ const save = (key, value) => {
 };
 let lastSavedDistance, lastSavedAccuracy;
 const pairKey = 'd-pair-v18';
-const sharingKey = 'd-gps-sharing-v18';
-let sharingPair = null;
+const sharingKey = 'd-gps-enabled';
+let sharingEnabled = false;
+let requestingGPS = false;
+const gpsButtons = [$('gpsToggleSetup'), $('gpsToggleMeasure')];
 const live = () => db.ref('live18/' + roomId);
 const recent = (sample, limit) => sample && Number.isFinite(sample.time) &&
   now() - sample.time < limit && sample.time <= now() + 1000;
@@ -157,9 +159,9 @@ function startGPS() {
   const error = e => {
     if (generation !== epoch) return;
     if (e.code === 1) {
-      sharingPair = null;
+      sharingEnabled = false;
       stopGPS();
-      $('gpsPermissionState').textContent = 'Quyền vị trí đang bị chặn. Kiểm tra cài đặt rồi thử lại.';
+      refreshSharing('Quyền vị trí đang bị chặn. Kiểm tra cài đặt rồi thử lại.');
     } else status('Đang chờ tín hiệu GPS…');
   };
   watch = navigator.geolocation.watchPosition(success, error, options);
@@ -174,9 +176,9 @@ function reconcile() {
     updateDisplay();
     return;
   }
-  if (sharingPair !== roomId) {
+  if (!sharingEnabled) {
     if (active) stopGPS();
-    status('Nhấn Chia sẻ vị trí GPS để cho phép D dùng vị trí của bạn.');
+    status('Bật Cho phép chia sẻ vị trí để dùng GPS.');
     updateDisplay();
     return;
   }
@@ -255,10 +257,6 @@ function clearPair(message) {
   $('invitePayload').value = '';
   $('pasteQR').hidden = false;
   $('pair').hidden = false;
-  sharingPair = null;
-  save(sharingKey, null);
-  $('gpsPermission').disabled = false;
-  $('gpsPermissionState').textContent = '';
   $('qrCard').hidden = true;
   $('stop').hidden = true;
   $('presence').hidden = true;
@@ -317,7 +315,6 @@ function attachPair(id) {
     }
     presenceCleanup?.();
     presenceCleanup = observe(live().child(paired.peer + '/presence'), changePeer);
-    restoreSharing();
     reconcile();
     heartbeat();
   }, e => {
@@ -395,50 +392,65 @@ function requestRevocation() {
   }).finally(() => { revocationPending = false; });
 }
 
-async function restoreSharing() {
-  const id = roomId;
-  const saved = readSaved(sharingKey);
-  if (!paired || !id || sharingPair === id || saved?.id !== id || saved.uid !== uid) return;
-  try {
-    const permission = await navigator.permissions?.query({name:'geolocation'});
-    if (permission?.state === 'granted' && roomId === id && !revoking) {
-      sharingPair = id;
-      $('gpsPermissionState').textContent = 'Đã cho phép chia sẻ khi cả hai máy cùng mở D.';
-      reconcile();
-    }
-  } catch {
-    // Some browsers require a tap to check geolocation permission.
+function refreshSharing(message = sharingEnabled
+  ? 'Chia sẻ vị trí khi cả hai thiết bị đã ghép cùng mở D.'
+  : 'Vị trí đang tắt.') {
+  for (const button of gpsButtons) {
+    button.disabled = requestingGPS;
+    button.setAttribute('aria-pressed', String(sharingEnabled));
+    button.classList.toggle('on', sharingEnabled);
+    button.querySelector('.gps-label').textContent = sharingEnabled ? 'Bật' : 'Tắt';
   }
+  $('gpsFeedbackSetup').textContent = message;
+  $('gpsFeedbackMeasure').textContent = message;
 }
 
-$('gpsPermission').onclick = () => {
-  if (!paired || demo || revoking || !visible()) return;
-  const button = $('gpsPermission');
-  const feedback = $('gpsPermissionState');
-  if (!navigator.geolocation) {
-    feedback.textContent = 'Thiết bị không hỗ trợ GPS.';
+async function restoreSharing() {
+  if (!readSaved(sharingKey) || sharingEnabled || requestingGPS) return;
+  try {
+    const permission = await navigator.permissions?.query({name:'geolocation'});
+    if (!readSaved(sharingKey) || requestingGPS || sharingEnabled) return;
+    sharingEnabled = permission?.state === 'granted';
+  } catch {
+    // Older browsers may not expose the stored permission state.
+  }
+  if (requestingGPS || !readSaved(sharingKey)) return;
+  refreshSharing(sharingEnabled ? undefined : 'Bật công tắc để kiểm tra quyền vị trí trên thiết bị.');
+  reconcile();
+}
+
+function toggleSharing() {
+  if (!visible() || demo || requestingGPS) return;
+  if (sharingEnabled) {
+    sharingEnabled = false;
+    save(sharingKey, false);
+    stopGPS();
+    refreshSharing();
+    reconcile();
     return;
   }
-  const current = roomId;
-  const finish = message => {
-    if (roomId !== current || revoking) return;
-    button.disabled = false;
-    feedback.textContent = message;
-  };
-  button.disabled = true;
-  feedback.textContent = 'Đang kiểm tra quyền vị trí…';
+  if (!navigator.geolocation) {
+    refreshSharing('Thiết bị không hỗ trợ GPS.');
+    return;
+  }
+  requestingGPS = true;
+  refreshSharing('Đang kiểm tra quyền vị trí…');
   navigator.geolocation.getCurrentPosition(() => {
-    if (roomId !== current || revoking) return;
-    sharingPair = current;
-    save(sharingKey, {id:current, uid});
-    finish('Đã cho phép chia sẻ khi cả hai máy cùng mở D.');
+    requestingGPS = false;
+    sharingEnabled = true;
+    save(sharingKey, true);
+    refreshSharing();
     reconcile();
   }, error => {
-    finish(error.code === 1
-      ? 'Quyền vị trí đang bị chặn. Hãy kiểm tra quyền vị trí trong cài đặt thiết bị.'
+    requestingGPS = false;
+    refreshSharing(error.code === 1
+      ? 'Quyền vị trí đang bị chặn. Hãy kiểm tra quyền vị trí trong cài đặt.'
       : 'Chưa lấy được vị trí. Hãy bật dịch vụ định vị và thử lại.');
   }, {maximumAge:0, timeout:12000});
-};
+}
+
+for (const button of gpsButtons) button.onclick = toggleSharing;
+refreshSharing();
 $('create').onclick = () => pairAction(true);
 $('pair').onclick = () => pairAction(false);
 $('cancelLoading').onclick = () => {
@@ -490,6 +502,7 @@ function syncEntryMode() {
   showMeasure(Boolean(paired || demo));
   if (!visible()) { leaveForeground(); return; }
   connect().catch(e => status('Không kết nối được Firebase: ' + explain(e)));
+  restoreSharing();
   reconcile();
   heartbeat();
 }
