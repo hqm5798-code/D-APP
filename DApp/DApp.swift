@@ -23,20 +23,34 @@ struct WaveCard: View {
     var uncertainty: Double = 0
     var demo: Bool = false
     private let bars: [CGFloat] = [12,18,24,16,32,42,28,53,36,24,43,60,35,22,45,65,48,28,42,57,35,20,42,60,38,25,34,18,28,15,22,12]
-    var body: some View {
-        let progress = distance.map { DistanceRules.progress($0) } ?? 0
+    private var progress: Double { distance.map(DistanceRules.progress) ?? 0 }
+
+    private func bar(at index: Int, step: CGFloat) -> some View {
+        let level = progress * Double(bars.count) - Double(index)
+        let opacity: Double = 0.15 + 0.85 * max(0, min(1, level))
+        return Capsule()
+            .fill(Color.white.opacity(opacity))
+            .frame(width: step * 0.58, height: bars[index] * 0.92)
+    }
+
+    private func wave(width: CGFloat) -> some View {
+        let step = width / CGFloat(bars.count + 5)
         let meet = distance.map { $0 + uncertainty <= 1 } ?? false
+        return HStack(spacing: step * 0.42) {
+            ForEach(bars.indices, id: \.self) { index in
+                bar(at: index, step: step)
+            }
+            Image(systemName: "heart.fill")
+                .font(.system(size: step * 3.5))
+                .foregroundStyle(Color.white.opacity(meet ? 1 : 0.15))
+                .padding(.leading, step * 0.35)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    var body: some View {
         VStack(spacing: 12) {
             GeometryReader { geo in
-                let step = geo.size.width / CGFloat(bars.count + 5)
-                HStack(spacing: step * 0.42) {
-                    ForEach(bars.indices, id: \.self) { i in
-                        Capsule().fill(.white.opacity(0.15 + 0.85 * max(0,min(1,progress * Double(bars.count) - Double(i)))))
-                            .frame(width: step * 0.58, height: bars[i] * 0.92)
-                    }
-                    Image(systemName: "heart.fill").font(.system(size: step * 3.5)).foregroundStyle(.white.opacity(meet ? 1 : 0.15))
-                        .padding(.leading, step * 0.35)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                wave(width: geo.size.width)
             }.frame(height: 70)
             Text(distance.map { DistanceRules.label($0) } ?? "— m")
                 .font(.system(size: 11, weight: .regular)).monospacedDigit().foregroundStyle(.white)
