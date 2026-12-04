@@ -1,0 +1,101 @@
+name: Sign D for a personal iPhone
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import development certificate and device profiles
+        env:
+          P12: ${{ secrets.IOS_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
+          WIDGET_PROFILE: ${{ secrets.IOS_WIDGET_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          : "${P12:?Set IOS_P12_BASE64}" "${APP_PROFILE:?Set IOS_APP_PROFILE_BASE64}" "${WIDGET_PROFILE:?Set IOS_WIDGET_PROFILE_BASE64}"
+          umask 077
+          cd "$RUNNER_TEMP"
+          kc="$RUNNER_TEMP/device-signing.keychain-db"
+          pass=$(openssl rand -hex 32)
+          security create-keychain -p "$pass" "$kc"
+          security unlock-keychain -p "$pass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security list-keychains -d user -s "$kc" "$HOME/Library/Keychains/login.keychain-db"
+          printf '%s' "$P12" | base64 -D > signing.p12
+          security import signing.p12 -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm signing.p12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$kc" >/dev/null
+          profiles="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$profiles"
+          for target in APP WIDGET; do
+            var="${target}_PROFILE"
+            printf '%s' "${!var}" | base64 -D > "$target.mobileprovision"
+            security cms -D -i "$target.mobileprovision" > "$target.plist"
+            uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$target.plist")
+            cp "$target.mobileprovision" "$profiles/$uuid.mobileprovision"
+          done
+      - name: Configure app and widget signing for this build
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime, os, pathlib, plistlib, subprocess
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          project = pathlib.Path('D.xcodeproj/project.pbxproj')
+          objects_plist = plistlib.loads(subprocess.check_output(['plutil','-convert','xml1','-o','-',str(project)]))
+          objects = objects_plist['objects']
+          profiles = {}
+          devices = []
+          teams = set()
+          mapping = {}
+          for target in (obj for obj in objects.values() if obj.get('isa') == 'PBXNativeTarget'):
+              app = target['productType'] == 'com.apple.product-type.application'
+              profile = plistlib.loads((temp / ('APP.plist' if app else 'WIDGET.plist')).read_bytes())
+              ent = profile['Entitlements']
+              if not ent.get('get-task-allow') or profile['ExpirationDate'] <= datetime.datetime.utcnow():
+                  raise ValueError('Use current Apple Development profiles for both targets')
+              prefix, bundle = ent['application-identifier'].split('.', 1)
+              if '*' in bundle:
+                  raise ValueError('Each target needs its own explicit App ID')
+              role = 'app' if app else 'widget'
+              mapping[role] = bundle
+              devices.append(set(profile.get('ProvisionedDevices', [])))
+              team = profile['TeamIdentifier'][0]
+              teams.add(team)
+              if app and (('iCloud.' + bundle) not in ent.get('com.apple.developer.icloud-container-identifiers', []) or 'CloudKit' not in ent.get('com.apple.developer.icloud-services', [])):
+                  raise ValueError('App profile must enable CloudKit with iCloud.<app bundle ID>')
+              profiles[bundle] = profile['UUID']
+              for cfg in objects[target['buildConfigurationList']]['buildConfigurations']:
+                  objects[cfg]['buildSettings'].update(PRODUCT_BUNDLE_IDENTIFIER=bundle, DEVELOPMENT_TEAM=team, CODE_SIGN_STYLE='Manual', CODE_SIGN_IDENTITY='Apple Development', PROVISIONING_PROFILE_SPECIFIER=profile['UUID'])
+          if len(teams) != 1 or len(devices) != 2 or not set.intersection(*devices) or not mapping['widget'].startswith(mapping['app'] + '.'):
+              raise ValueError('Profiles must share a team and registered iPhone, with the widget ID nested under the app ID')
+          project.write_bytes(plistlib.dumps(objects_plist))
+          options = dict(method='debugging', signingStyle='manual', signingCertificate='Apple Development', teamID=teams.pop(), provisioningProfiles=profiles, iCloudContainerEnvironment='Development')
+          (temp / 'Export.plist').write_bytes(plistlib.dumps(options))
+          PY
+      - name: Archive and export signed development IPA
+        run: |
+          set -euo pipefail
+          xcodebuild -project D.xcodeproj -scheme D -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/D.xcarchive" archive
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/D.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/Export.plist" -exportPath "$RUNNER_TEMP/export"
+          cd "$RUNNER_TEMP"
+          unzip -q export/D.ipa -d verified
+          app=verified/Payload/D.app
+          codesign --verify --deep --strict "$app"
+          test -f "$app/embedded.mobileprovision"
+          for widget in "$app"/PlugIns/*.appex; do test -f "$widget/embedded.mobileprovision"; done
+      - name: Upload signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: D-iPhone-signed
+          path: ${{ runner.temp }}/export/D.ipa
+          if-no-files-found: error
+          retention-days: 1
