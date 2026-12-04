@@ -10,8 +10,27 @@ async function systemNotice(message){if(!notificationsEnabled)return false;if(ty
 function announce(m){ting(m);const message=m+' m';$('noticeText').textContent=message;$('notice').hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{$('notice').hidden=true},4500);systemNotice(message);}
 function showMeasure(on){if(!installed()){ $('webOnlyScreen').hidden=false;$('pairScreen').hidden=true;$('measureScreen').hidden=true;return; }$('webOnlyScreen').hidden=true;$('pairScreen').hidden=on;$('measureScreen').hidden=!on;if(!on)$('liveAlert').textContent='';}
 const bars=Array.from(document.querySelectorAll('.wave rect'));function lightBars(d){const levels=d>1000?0:d>500?1:d>200?2:d>50?3:d>20?4:d>1?5:6;const n=Math.round(bars.length*levels/6);bars.forEach((bar,i)=>bar.style.opacity=i<n?'1':'.18');}
-const clearDisplay=()=>{lightBars(Infinity);$('distance').textContent='— m';$('accuracy').textContent='';$('fill').style.width='0%';$('heart').style.opacity='.75';$('heart').style.filter='none';$('heart').classList.remove('beat');$('measureScreen').classList.remove('close-range');last=null};
-function render(d,error=0,force=false,cached=false){$('distance').textContent=(d<1?d.toLocaleString('vi-VN',{maximumFractionDigits:1}):Math.round(d).toLocaleString('vi-VN'))+' m';$('accuracy').textContent=demo?'':'± '+Math.ceil(error)+' m';$('fill').style.width='0%';lightBars(d);const closeRange=!cached&&d<=0.5;$('heart').classList.toggle('beat',closeRange);$('measureScreen').classList.toggle('close-range',closeRange);$('heart').style.opacity=!cached&&d<=0.5?'1':'.8';if(cached)return;if(d>1100)notified.clear();const crossed=[1000,500,200,50,20,1].filter(m=>d<=m&&!notified.has(m)&&(last===null||last>m));if(force&&d<1){announce(1);notified.add(1);}else if(force&&[1000,500,200,50,20,1].includes(d)){announce(d);notified.add(d);}else if(crossed.length){crossed.forEach(m=>notified.add(m));announce(Math.min(...crossed));}last=d}
+let heartTimer = null;
+let withinHeartRange = false;
+function endHeartDisplay() {
+  clearTimeout(heartTimer);
+  heartTimer = null;
+  $('heart').classList.remove('beat');
+  $('heart').style.opacity = '.8';
+  $('measureScreen').classList.remove('close-range');
+}
+function updateHeartDisplay(distance, cached) {
+  if (cached) { endHeartDisplay(); return; }
+  const close = distance <= 0.5;
+  if (close && !withinHeartRange) {
+    $('heart').classList.add('beat');
+    $('measureScreen').classList.add('close-range');
+    heartTimer = setTimeout(endHeartDisplay, 8000);
+  }
+  withinHeartRange = close;
+}
+const clearDisplay=()=>{lightBars(Infinity);$('distance').textContent='— m';$('accuracy').textContent='';$('fill').style.width='0%';$('heart').style.opacity='.75';$('heart').style.filter='none';endHeartDisplay();withinHeartRange=false;last=null};
+function render(d,error=0,force=false,cached=false){$('distance').textContent=(d<1?d.toLocaleString('vi-VN',{maximumFractionDigits:1}):Math.round(d).toLocaleString('vi-VN'))+' m';$('accuracy').textContent=demo?'':'± '+Math.ceil(error)+' m';$('fill').style.width='0%';lightBars(d);updateHeartDisplay(d,cached);if(cached)return;if(d>1100)notified.clear();const crossed=[1000,500,200,50,20,1].filter(m=>d<=m&&!notified.has(m)&&(last===null||last>m));if(force&&d<1){announce(1);notified.add(1);}else if(force&&[1000,500,200,50,20,1].includes(d)){announce(d);notified.add(d);}else if(crossed.length){crossed.forEach(m=>notified.add(m));announce(Math.min(...crossed));}last=d}
 const animals=[['Chuột nhỏ','🐭'],['Trâu nhỏ','🐃'],['Hổ nhỏ','🐯'],['Mèo nhỏ','🐱'],['Rồng nhỏ','🐲'],['Rắn nhỏ','🐍'],['Ngựa nhỏ','🐴'],['Dê nhỏ','🐐'],['Khỉ nhỏ','🐵'],['Gà nhỏ','🐥'],['Cún nhỏ','🐶'],['Heo nhỏ','🐷']];
 let animalIndex=-1;try{const saved=localStorage.getItem('d-animal');if(saved!==null)animalIndex=Number(saved)}catch{}if(!Number.isInteger(animalIndex)||animalIndex<0||animalIndex>=animals.length){animalIndex=crypto.getRandomValues(new Uint32Array(1))[0]%animals.length;try{localStorage.setItem('d-animal',String(animalIndex))}catch{}}
 const animal=animals[animalIndex];const validName=()=>animal[1]+' '+animal[0];
