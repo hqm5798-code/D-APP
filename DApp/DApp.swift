@@ -3,6 +3,48 @@ import UIKit
 import CloudKit
 import UserNotifications
 
+#if PERSONAL_DEMO
+@main struct PersonalDemoApp: App {
+    var body: some Scene {
+        WindowGroup { PersonalDemoView() }
+    }
+}
+
+private struct PersonalDemoView: View {
+    @State private var distance = 500.0
+    @State private var controls = false
+    private let samples = [150000, 12580, 1200, 1000, 500, 200, 50, 20, 1]
+
+    var body: some View {
+        Button { controls = true } label: {
+            WaveCard(distance: distance, demo: true)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white)
+        .preferredColorScheme(.light)
+        .accessibilityHint("Chọn khoảng cách mô phỏng")
+        .sheet(isPresented: $controls) {
+            NavigationStack {
+                Form {
+                    Section("Khoảng cách mô phỏng") {
+                        ForEach(samples, id: \.self) { sample in
+                            Button(DistanceRules.label(Double(sample))) {
+                                distance = Double(sample)
+                                controls = false
+                            }
+                        }
+                    }
+                    Text("Bản thử cá nhân dùng dữ liệu mô phỏng.").font(.footnote)
+                }
+                .navigationTitle("Thử D App")
+                .toolbar { Button("Xong") { controls = false } }
+            }
+        }
+    }
+}
+#else
 @main struct DApp: App {
     @StateObject private var model = DModel()
     @Environment(\.scenePhase) private var phase
@@ -16,6 +58,8 @@ import UserNotifications
         }
     }
 }
+
+#endif
 
 let rose = Color(red: 214/255, green: 165/255, blue: 168/255)
 struct WaveCard: View {
