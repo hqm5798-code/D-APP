@@ -60,7 +60,8 @@ const pairKey = 'd-pair-v18';
 const sharingKey = 'd-gps-enabled';
 let sharingEnabled = false;
 let requestingGPS = false;
-const gpsButtons = [$('gpsToggleSetup'), $('gpsToggleMeasure')];
+const gpsToggle = $('gpsToggleSetup');
+const gpsGrant = $('gpsGrantMeasure');
 const live = () => db.ref('live18/' + roomId);
 const recent = (sample, limit) => sample && Number.isFinite(sample.time) &&
   now() - sample.time < limit && sample.time <= now() + 1000;
@@ -388,12 +389,12 @@ function requestRevocation() {
 }
 
 function refreshSharing(message = '') {
-  for (const button of gpsButtons) {
-    button.disabled = requestingGPS;
-    button.setAttribute('aria-pressed', String(sharingEnabled));
-    button.classList.toggle('on', sharingEnabled);
-    button.querySelector('.gps-label').textContent = sharingEnabled ? 'Bật' : 'Tắt';
-  }
+  gpsToggle.disabled = requestingGPS;
+  gpsToggle.setAttribute('aria-pressed', String(sharingEnabled));
+  gpsToggle.classList.toggle('on', sharingEnabled);
+  gpsToggle.querySelector('.gps-label').textContent = sharingEnabled ? 'Bật' : 'Tắt';
+  gpsGrant.hidden = sharingEnabled;
+  gpsGrant.disabled = requestingGPS;
   $('gpsFeedbackSetup').textContent = message;
   $('gpsFeedbackMeasure').textContent = message;
 }
@@ -442,7 +443,8 @@ function toggleSharing() {
   }, {maximumAge:0, timeout:12000});
 }
 
-for (const button of gpsButtons) button.onclick = toggleSharing;
+gpsToggle.onclick = toggleSharing;
+gpsGrant.onclick = () => { if (!sharingEnabled) toggleSharing(); };
 refreshSharing();
 $('create').onclick = () => pairAction(true);
 $('pair').onclick = () => pairAction(false);
