@@ -29,7 +29,7 @@ jobs:
           widget=$(find "$app/PlugIns" -type d -name '*.appex' | head -1)
           for bundle in "$app" "$widget"; do
             executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Info.plist")
-            xcrun lipo -verify_arch arm64 "$bundle/$executable"
+            xcrun lipo "$bundle/$executable" -verify_arch arm64
             xcrun vtool -show-build "$bundle/$executable" | grep -Eq 'platform IOS$'
           done
           cd "$RUNNER_TEMP"
