@@ -92,10 +92,20 @@ jobs:
           codesign --verify --deep --strict "$app"
           test -f "$app/embedded.mobileprovision"
           for widget in "$app"/PlugIns/*.appex; do test -f "$widget/embedded.mobileprovision"; done
+      - name: Protect the signed IPA for personal download
+        env:
+          ARCHIVE_PASSWORD: ${{ secrets.IOS_DOWNLOAD_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ARCHIVE_PASSWORD:?Set IOS_DOWNLOAD_PASSWORD}"
+          cd "$RUNNER_TEMP/export"
+          if command -v 7zz >/dev/null; then archiver=7zz; else archiver=7z; fi
+          "$archiver" a -t7z -mhe=on "-p$ARCHIVE_PASSWORD" D-iPhone.7z D.ipa >/dev/null
+          "$archiver" t "-p$ARCHIVE_PASSWORD" D-iPhone.7z >/dev/null
       - name: Upload signed IPA
         uses: actions/upload-artifact@v4
         with:
           name: D-iPhone-signed
-          path: ${{ runner.temp }}/export/D.ipa
+          path: ${{ runner.temp }}/export/D-iPhone.7z
           if-no-files-found: error
           retention-days: 1
