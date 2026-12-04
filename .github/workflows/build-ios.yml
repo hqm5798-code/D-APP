@@ -1,0 +1,53 @@
+name: Build D iOS (Simulator)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+      - name: Check Xcode
+        run: xcodebuild -version
+      - name: Test distance rules
+        run: |
+          swiftc Shared/DistanceRules.swift Tests/main.swift -o "$RUNNER_TEMP/d_rules"
+          "$RUNNER_TEMP/d_rules"
+      - name: Build simulator app (no signing)
+        run: |
+          set -o pipefail
+          xcodebuild -project D.xcodeproj -scheme D -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/D-build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/D-build.log"
+      - name: Package simulator app
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/D-build/Build/Products/Debug-iphonesimulator/D.app" \
+            "$RUNNER_TEMP/D-simulator.zip"
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: D-simulator
+          path: ${{ runner.temp }}/D-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: D-build-log
+          path: ${{ runner.temp }}/D-build.log
+          if-no-files-found: ignore
+          retention-days: 7
