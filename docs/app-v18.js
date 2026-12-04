@@ -59,6 +59,8 @@ const save = (key, value) => {
 };
 let lastSavedDistance, lastSavedAccuracy;
 const pairKey = 'd-pair-v18';
+const sharingKey = 'd-gps-sharing-v18';
+let sharingPair = null;
 const live = () => db.ref('live18/' + roomId);
 const recent = (sample, limit) => sample && Number.isFinite(sample.time) &&
   now() - sample.time < limit && sample.time <= now() + 1000;
@@ -154,7 +156,11 @@ function startGPS() {
   };
   const error = e => {
     if (generation !== epoch) return;
-    status(e.code === 1 ? 'GPS bị từ chối. Kiểm tra quyền vị trí của D.' : 'Đang chờ tín hiệu GPS…');
+    if (e.code === 1) {
+      sharingPair = null;
+      stopGPS();
+      $('gpsPermissionState').textContent = 'Quyền vị trí đang bị chặn. Kiểm tra cài đặt rồi thử lại.';
+    } else status('Đang chờ tín hiệu GPS…');
   };
   watch = navigator.geolocation.watchPosition(success, error, options);
   poll = setInterval(() => navigator.geolocation.getCurrentPosition(success, error, options), 8000);
@@ -165,6 +171,12 @@ function reconcile() {
   if (!visible() || !online || revoking) {
     if (lease || active) leaveForeground();
     status(revoking ? 'Đang hủy ghép đôi…' : !online ? 'Mất kết nối Firebase. Đang chờ kết nối lại…' : '');
+    updateDisplay();
+    return;
+  }
+  if (sharingPair !== roomId) {
+    if (active) stopGPS();
+    status('Nhấn Chia sẻ vị trí GPS để cho phép D dùng vị trí của bạn.');
     updateDisplay();
     return;
   }
@@ -242,6 +254,9 @@ function clearPair(message) {
   save(pairKey, null);
   $('invitePayload').value = '';
   $('pasteQR').hidden = false;
+  $('pair').hidden = false;
+  sharingPair = null;
+  save(sharingKey, null);
   $('gpsPermission').disabled = false;
   $('gpsPermissionState').textContent = '';
   $('qrCard').hidden = true;
@@ -278,6 +293,7 @@ function attachPair(id) {
       inviteTimer = setTimeout(() => { if (room === current && !paired) clearPair('Mã đã hết hạn. Hãy tạo mã mới.'); }, remaining);
       inviteText = encodeCode(id);
       $('pasteQR').hidden = true;
+      $('pair').hidden = true;
       $('invitePayload').value = inviteText;
       $('qrName').textContent = validName();
       $('qrCard').hidden = false;
@@ -301,6 +317,7 @@ function attachPair(id) {
     }
     presenceCleanup?.();
     presenceCleanup = observe(live().child(paired.peer + '/presence'), changePeer);
+    restoreSharing();
     reconcile();
     heartbeat();
   }, e => {
@@ -339,7 +356,10 @@ async function pairAction(create) {
     if (request !== attempt || room || !visible()) return;
     const current = db.ref('pairs18/' + id);
     step(create ? 'Đang tạo lời mời…' : 'Đang ghép đôi…');
-    if (create) $('pasteQR').hidden = true;
+    if (create) {
+      $('pasteQR').hidden = true;
+      $('pair').hidden = true;
+    }
     write = create
       ? current.set({host:uid,hostName:validName(),created:timestamp()})
       : current.child('guest').set({uid,name:validName()});
@@ -350,6 +370,7 @@ async function pairAction(create) {
       if (!room && readSaved(pairKey)?.id === id) {
         save(pairKey, null);
         $('pasteQR').hidden = false;
+        $('pair').hidden = false;
       }
     });
     await bounded(write, 12000, 'Firebase phản hồi chậm. Đang chờ đồng bộ, vui lòng mở lại app khi có mạng.');
@@ -374,6 +395,22 @@ function requestRevocation() {
   }).finally(() => { revocationPending = false; });
 }
 
+async function restoreSharing() {
+  const id = roomId;
+  const saved = readSaved(sharingKey);
+  if (!paired || !id || sharingPair === id || saved?.id !== id || saved.uid !== uid) return;
+  try {
+    const permission = await navigator.permissions?.query({name:'geolocation'});
+    if (permission?.state === 'granted' && roomId === id && !revoking) {
+      sharingPair = id;
+      $('gpsPermissionState').textContent = 'Đã cho phép chia sẻ khi cả hai máy cùng mở D.';
+      reconcile();
+    }
+  } catch {
+    // Some browsers require a tap to check geolocation permission.
+  }
+}
+
 $('gpsPermission').onclick = () => {
   if (!paired || demo || revoking || !visible()) return;
   const button = $('gpsPermission');
@@ -391,7 +428,11 @@ $('gpsPermission').onclick = () => {
   button.disabled = true;
   feedback.textContent = 'Đang kiểm tra quyền vị trí…';
   navigator.geolocation.getCurrentPosition(() => {
-    finish('Quyền vị trí đã được cấp.');
+    if (roomId !== current || revoking) return;
+    sharingPair = current;
+    save(sharingKey, {id:current, uid});
+    finish('Đã cho phép chia sẻ khi cả hai máy cùng mở D.');
+    reconcile();
   }, error => {
     finish(error.code === 1
       ? 'Quyền vị trí đang bị chặn. Hãy kiểm tra quyền vị trí trong cài đặt thiết bị.'
