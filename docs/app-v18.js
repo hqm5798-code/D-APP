@@ -241,6 +241,9 @@ function clearPair(message) {
   revoking = false;
   save(pairKey, null);
   $('invitePayload').value = '';
+  $('pasteQR').hidden = false;
+  $('gpsPermission').disabled = false;
+  $('gpsPermissionState').textContent = '';
   $('qrCard').hidden = true;
   $('stop').hidden = true;
   $('presence').hidden = true;
@@ -274,6 +277,7 @@ function attachPair(id) {
       if (remaining <= 0) { clearPair('Mã đã hết hạn. Hãy tạo mã mới.'); return; }
       inviteTimer = setTimeout(() => { if (room === current && !paired) clearPair('Mã đã hết hạn. Hãy tạo mã mới.'); }, remaining);
       inviteText = encodeCode(id);
+      $('pasteQR').hidden = true;
       $('invitePayload').value = inviteText;
       $('qrName').textContent = validName();
       $('qrCard').hidden = false;
@@ -335,6 +339,7 @@ async function pairAction(create) {
     if (request !== attempt || room || !visible()) return;
     const current = db.ref('pairs18/' + id);
     step(create ? 'Đang tạo lời mời…' : 'Đang ghép đôi…');
+    if (create) $('pasteQR').hidden = true;
     write = create
       ? current.set({host:uid,hostName:validName(),created:timestamp()})
       : current.child('guest').set({uid,name:validName()});
@@ -342,7 +347,10 @@ async function pairAction(create) {
     write.then(() => {
       if (!room) attachPair(id);
     }, () => {
-      if (!room && readSaved(pairKey)?.id === id) save(pairKey, null);
+      if (!room && readSaved(pairKey)?.id === id) {
+        save(pairKey, null);
+        $('pasteQR').hidden = false;
+      }
     });
     await bounded(write, 12000, 'Firebase phản hồi chậm. Đang chờ đồng bộ, vui lòng mở lại app khi có mạng.');
   } catch (e) {
@@ -366,6 +374,30 @@ function requestRevocation() {
   }).finally(() => { revocationPending = false; });
 }
 
+$('gpsPermission').onclick = () => {
+  if (!paired || demo || revoking || !visible()) return;
+  const button = $('gpsPermission');
+  const feedback = $('gpsPermissionState');
+  if (!navigator.geolocation) {
+    feedback.textContent = 'Thiết bị không hỗ trợ GPS.';
+    return;
+  }
+  const current = roomId;
+  const finish = message => {
+    if (roomId !== current || revoking) return;
+    button.disabled = false;
+    feedback.textContent = message;
+  };
+  button.disabled = true;
+  feedback.textContent = 'Đang kiểm tra quyền vị trí…';
+  navigator.geolocation.getCurrentPosition(() => {
+    finish('Quyền vị trí đã được cấp.');
+  }, error => {
+    finish(error.code === 1
+      ? 'Quyền vị trí đang bị chặn. Hãy kiểm tra quyền vị trí trong cài đặt thiết bị.'
+      : 'Chưa lấy được vị trí. Hãy bật dịch vụ định vị và thử lại.');
+  }, {maximumAge:0, timeout:12000});
+};
 $('create').onclick = () => pairAction(true);
 $('pair').onclick = () => pairAction(false);
 $('cancelLoading').onclick = () => {
