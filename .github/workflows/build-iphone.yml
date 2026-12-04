@@ -1,0 +1,45 @@
+name: Build D for iPhone
+on:
+  push:
+    paths:
+      - '.github/workflows/build-iphone.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Release for physical iPhones
+        run: |
+          set -euo pipefail
+          xcodebuild -project D.xcodeproj -scheme D -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify device binaries and package unsigned IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/device/Build/Products/Release-iphoneos/D.app"
+          widget=$(find "$app/PlugIns" -type d -name '*.appex' | head -1)
+          for bundle in "$app" "$widget"; do
+            executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Info.plist")
+            xcrun lipo -verify_arch arm64 "$bundle/$executable"
+            xcrun vtool -show-build "$bundle/$executable" | grep -Eq 'platform IOS$'
+          done
+          cd "$RUNNER_TEMP"
+          mkdir -p Payload
+          ditto "$app" Payload/D.app
+          zip -qry D-iPhone-unsigned.ipa Payload
+          unzip -tq D-iPhone-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: D-iPhone-unsigned
+          path: ${{ runner.temp }}/D-iPhone-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
