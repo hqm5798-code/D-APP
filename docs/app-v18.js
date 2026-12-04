@@ -37,7 +37,7 @@ document.querySelectorAll('[data-distance]').forEach(b=>b.onclick=()=>{if(!demo)
 $('testSound').onclick=()=>{unlockAudio();if(audio)audio.resume().then(()=>{if(demo&&soundEnabled)ting(20)}).catch(()=>{});};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 
-function installed(){return ['standalone','fullscreen','minimal-ui'].some(mode=>window.matchMedia('(display-mode: '+mode+')').matches)||navigator.standalone===true||window.D_APP_MANUAL===true;}
+function installed(){return ['standalone','fullscreen','minimal-ui'].some(mode=>window.matchMedia('(display-mode: '+mode+')').matches)||navigator.standalone===true;}
 
 let db, uid, room, roomId, paired, inviteText = '';
 let online = false, joining = false, revoking = false, attempt = 0, serverOffset = 0;
@@ -518,7 +518,6 @@ function syncEntryMode() {
   reconcile();
   heartbeat();
 }
-$('openAppFallback').onclick = () => { window.D_APP_MANUAL = true; syncEntryMode(); };
 document.addEventListener('visibilitychange', syncEntryMode);
 window.addEventListener('pagehide', () => { pageLeaving = true; leaveForeground(); });
 window.addEventListener('pageshow', () => { pageLeaving = false; syncEntryMode(); });
