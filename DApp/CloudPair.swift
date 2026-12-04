@@ -57,7 +57,7 @@ final class CloudPair {
     }
     func accept(url: URL, code: String) async throws -> PairRef {
         guard url.scheme == "https", url.host == "www.icloud.com" || url.host == "icloud.com" else { throw PairFailure("Chỉ nhận liên kết chia sẻ iCloud chính thức.") }
-        let metadata = try await container.fetchShareMetadata(with: url)
+        let metadata = try await container.shareMetadata(for: url)
         return try await accept(metadata: metadata, code: code)
     }
     func accept(metadata: CKShare.Metadata, code: String) async throws -> PairRef {
