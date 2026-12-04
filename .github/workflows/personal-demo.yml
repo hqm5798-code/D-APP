@@ -1,0 +1,47 @@
+name: Build D personal demo for iPhone
+on:
+  push:
+    paths:
+      - '.github/workflows/personal-demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build offline demo for iPhone
+        run: |
+          set -euo pipefail
+          swiftc Shared/DistanceRules.swift Tests/main.swift -o "$RUNNER_TEMP/distance-tests"
+          "$RUNNER_TEMP/distance-tests"
+          xcodebuild -project D.xcodeproj -scheme D -configuration Release \
+            -destination 'generic/platform=iOS' -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/demo" CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_ENTITLEMENTS= SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) PERSONAL_DEMO' build
+      - name: Package standalone demo for personal signing
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir -p Payload
+          ditto demo/Build/Products/Release-iphoneos/D.app Payload/D.app
+          app=Payload/D.app
+          rm -rf "$app/PlugIns"
+          plutil -replace CFBundleIdentifier -string vn.example.dproximity.personaldemo "$app/Info.plist"
+          for key in UIBackgroundModes NSLocationAlwaysAndWhenInUseUsageDescription NSLocationWhenInUseUsageDescription NSSupportsLiveActivities CKSharingSupported; do
+            /usr/libexec/PlistBuddy -c "Delete :$key" "$app/Info.plist" 2>/dev/null || true
+          done
+          xcrun lipo "$app/D" -verify_arch arm64
+          xcrun vtool -show-build "$app/D" | grep -Eq 'platform IOS[[:space:]]*$'
+          zip -qry D-Personal.ipa Payload
+          unzip -tq D-Personal.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: D-Personal-iPhone
+          path: ${{ runner.temp }}/D-Personal.ipa
+          if-no-files-found: error
+          retention-days: 14
